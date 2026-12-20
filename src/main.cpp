@@ -216,25 +216,20 @@ private:
         }
     }
 
-    void set_block_shift_sectors(uint32_t sectors) {
+        void set_block_shift_sectors(uint32_t sectors) {
         uint32_t shift;
         uint32_t size = sectors * 512;
         uint32_t packetsMIN  = (size + 1440 - 1) / 1440;
         uint32_t packets128 = (size + 1408 - 1) / 1408;
-        uint32_t packets256 = (size + 1280 - 1) / 1280;
-        uint32_t packets512 = (size + 1024 - 1) / 1024;
 
-        if (packets512 == packetsMIN)
-            shift = 7;
-        else if (packets256 == packetsMIN)
-            shift = 6;
-        else if (packets128 == packetsMIN)
-            shift = 5;
+        if (packets128 == packetsMIN)
+            shift = 5; // 128 byte blocks (1408 bytes por pacote = max 3 pacotes para 4KB)
         else
-            shift = 3;
+            shift = 3; //  32 byte blocks (1440 bytes por pacote)
 
         set_block_shift(shift);
     }
+
 
     void handle_cmd_info(struct sockaddr_in &si_other, struct SUDPBDv2_InfoRequest *request) {
         struct SUDPBDv2_InfoReply reply;
