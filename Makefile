@@ -23,7 +23,7 @@ define Build/Configure
 endef
 
 define Build/Compile
-	$(TARGET_CXX) $(TARGET_CXXFLAGS) $(TARGET_CPPFLAGS) \
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) $(TARGET_CPPFLAGS) -Dlseek64=lseek \
 		-I$(PKG_BUILD_DIR) \
 		-o $(PKG_BUILD_DIR)/udpbd-server \
 		$(PKG_BUILD_DIR)/main.cpp \
