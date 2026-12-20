@@ -316,8 +316,8 @@ private:
 
     void handle_cmd_write_rdma(struct sockaddr_in &si_other, struct SUDPBDv2_RDMA *request) {
         uint8_t cmdid = udpbd_get_cmdid(request->hdr.cmd16);
-        uint8_t bshift = udpbd_get_block_shift(request->bt.bt);
-        uint16_t bcount = udpbd_get_block_count(request->bt.bt);
+        uint8_t bshift = udpbd_get_block_shift(request->bt);
+        uint16_t bcount = udpbd_get_block_count(request->bt);
         size_t size = bcount * (1 << (bshift + 2));
 
         _bd.write(request->data, size);
