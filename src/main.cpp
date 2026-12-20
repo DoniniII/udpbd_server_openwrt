@@ -259,7 +259,7 @@ private:
         }
     }
 
-    void handle_cmd_read(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
+        void handle_cmd_read(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
         struct SUDPBDv2_RDMA reply;
         uint8_t cmdid = udpbd_get_cmdid(request->hdr.cmd16);
         uint32_t req_sector_nr = le32_to_cpu(request->sector_nr);
@@ -279,6 +279,7 @@ private:
         _bd.seek(req_sector_nr);
 
         uint8_t pkt = 1;
+        struct timespec ts = {0, 300000}; // 300 microssegundos de pausa entre pacotes
         while (blocks_left > 0) {
             uint32_t bcount = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
             reply.bt.bt = make_block_type(_block_shift, bcount);
@@ -289,10 +290,14 @@ private:
             if (SENDTO(s, &reply, sizeof(struct SUDPBDv2_Header) + 4 + (bcount * _block_size), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
                 throw runtime_error("sendto");
             }
+            if (blocks_left > 0) {
+                nanosleep(&ts, NULL);
+            }
             pkt++;
             reply.hdr.cmd16 = make_udpbd_hdr(UDPBD_CMD_READ_RDMA, cmdid, pkt);
         }
     }
+
 
     void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
         uint8_t cmdid = udpbd_get_cmdid(request->hdr.cmd16);
