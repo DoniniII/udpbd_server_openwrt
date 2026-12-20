@@ -242,7 +242,7 @@ private:
         set_block_shift(shift);
     }
 
-    void handle_cmd_info(struct sockaddr_in &si_other, struct SUDPBDv2_InfoRequest *request) {
+        void handle_cmd_info(struct sockaddr_in &si_other, struct SUDPBDv2_InfoRequest *request) {
         struct SUDPBDv2_InfoReply reply;
 
     #if defined(_WIN32)
@@ -255,15 +255,12 @@ private:
         printf("\rUDPBD_CMD_INFO from %s\n", str);
         print_stats();
 
-        // Reply header
         reply.hdr.cmd      = UDPBD_CMD_INFO_REPLY;
         reply.hdr.cmdid    = request->hdr.cmdid;
         reply.hdr.cmdpkt   = 1;
-        // Reply info
-        reply.sector_size  = _bd.get_sector_size();
-        reply.sector_count = _bd.get_sector_count();
+        reply.sector_size  = cpu_to_le32(_bd.get_sector_size());
+        reply.sector_count = cpu_to_le32(_bd.get_sector_count());
 
-        // Send packet to ps2
         if (SENDTO(s, &reply, sizeof(reply), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
             throw runtime_error("sendto");
         }
@@ -271,35 +268,33 @@ private:
 
     void handle_cmd_read(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
         struct SUDPBDv2_RDMA reply;
+        uint32_t req_sector_nr = le32_to_cpu(request->sector_nr);
+        uint16_t req_sector_count = le16_to_cpu(request->sector_count);
 
-        printf("\rUDPBD_CMD_READ(cmdId=%d, startSector=%d, sectorCount=%d)\n", request->hdr.cmdid, request->sector_nr, request->sector_count);
+        printf("\rUDPBD_CMD_READ(cmdId=%d, startSector=%u, sectorCount=%u)\n", request->hdr.cmdid, req_sector_nr, req_sector_count);
 
-        // Optimize RDMA block size for number of sectors
-        set_block_shift_sectors(request->sector_count);
+        set_block_shift_sectors(req_sector_count);
 
-        // Reply header
         reply.hdr.cmd        = UDPBD_CMD_READ_RDMA;
         reply.hdr.cmdid      = request->hdr.cmdid;
         reply.hdr.cmdpkt     = 1;
         reply.bt.block_shift = _block_shift;
 
-        uint32_t blocks_left = request->sector_count * _blocks_per_sector;
+        uint32_t blocks_left = req_sector_count * _blocks_per_sector;
 
-        _total_read += blocks_left * _block_size;
+        _total_read += (uint64_t)blocks_left * _block_size;
         print_stats();
 
-        _bd.seek(request->sector_nr);
+        _bd.seek(req_sector_nr);
 
-        // Packet loop
         while (blocks_left > 0) {
-            reply.bt.block_count = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
-            blocks_left -= reply.bt.block_count;
+            uint32_t bcount = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
+            reply.bt.block_count = bcount;
+            blocks_left -= bcount;
 
-            // read data from file
-            _bd.read(reply.data, reply.bt.block_count * _block_size);
+            _bd.read(reply.data, bcount * _block_size);
 
-            // Send packet to ps2
-            if (SENDTO(s, &reply, sizeof(struct SUDPBDv2_Header) + 4 + (reply.bt.block_count * _block_size), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
+            if (SENDTO(s, &reply, sizeof(struct SUDPBDv2_Header) + 4 + (bcount * _block_size), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
                 throw runtime_error("sendto");
             }
             reply.hdr.cmdpkt++;
@@ -307,10 +302,13 @@ private:
     }
 
     void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
-        printf("\rUDPBD_CMD_WRITE(cmdId=%d, startSector=%d, sectorCount=%d)\n", request->hdr.cmdid, request->sector_nr, request->sector_count);
+        uint32_t req_sector_nr = le32_to_cpu(request->sector_nr);
+        uint16_t req_sector_count = le16_to_cpu(request->sector_count);
 
-        _bd.seek(request->sector_nr);
-        _write_size_left = request->sector_count * 512;
+        printf("\rUDPBD_CMD_WRITE(cmdId=%d, startSector=%u, sectorCount=%u)\n", request->hdr.cmdid, req_sector_nr, req_sector_count);
+
+        _bd.seek(req_sector_nr);
+        _write_size_left = req_sector_count * 512;
 
         _total_write += _write_size_left;
         print_stats();
@@ -318,25 +316,23 @@ private:
 
     void handle_cmd_write_rdma(struct sockaddr_in &si_other, struct SUDPBDv2_RDMA *request) {
         size_t size = request->bt.block_count * (1 << (request->bt.block_shift + 2));
-        //printf("UDPBD_CMD_WRITE_RDMA(cmdId=%d, BS=%d, BC=%d, size=%ld)\n", request->hdr.cmdid, request->bt.block_shift, request->bt.block_count, size);
 
         _bd.write(request->data, size);
         _write_size_left -= size;
         if(_write_size_left == 0) {
             struct SUDPBDv2_WriteDone reply;
 
-            // Reply header
             reply.hdr.cmd      = UDPBD_CMD_WRITE_DONE;
             reply.hdr.cmdid    = request->hdr.cmdid;
             reply.hdr.cmdpkt   = request->hdr.cmdid + 1;
             reply.result       = 0;
 
-            // Send packet to ps2
             if (SENDTO(s, &reply, sizeof(reply), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
                 throw runtime_error("sendto");
             }
         }
     }
+
 
     class CBlockDevice &_bd;
     uint32_t _block_shift;
