@@ -1,3 +1,6 @@
+#define _LARGEFILE64_SOURCE
+#define _FILE_OFFSET_BITS 64
+
 #include <iostream>
 #include <exception>
 #include <stdexcept>
@@ -7,6 +10,12 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <stdint.h>
+#include <inttypes.h>
+#if defined(__linux__)
+#include <sys/ioctl.h>
+#include <linux/fs.h>
+#endif
 
 #include "udpbd.h"
 
@@ -53,51 +62,42 @@ using namespace std;
 class CBlockDevice
 {
 public:
-    CBlockDevice(const char *sFileName) : _read_only(false) {
-        // Open the selected file.
-        // This file will be used as the Block Device
-        _fp = open(sFileName, _read_only ? O_RDONLY : O_RDWR);
+        CBlockDevice(const char *sFileName) : _read_only(false), _fsize(0) {
+        _fp = open(sFileName, O_RDWR | O_LARGEFILE);
         if (_fp < 0) {
             _read_only = true;
-
-            _fp = open(sFileName, _read_only ? O_RDONLY : O_RDWR);
+            _fp = open(sFileName, O_RDONLY | O_LARGEFILE);
             if (_fp < 0)
                 throw runtime_error(string("unable to open file ") + sFileName);
         }
 
-        // Get the size of the file
-        _fsize = lseek64(_fp, 0, SEEK_END);
-        lseek64(_fp, 0, SEEK_SET);
-#if defined(__APPLE__)
-        if (_fsize == 0) {
-            uint64_t blockCount;
-            uint32_t blockSize;
-            ioctl(_fp, DKIOCGETBLOCKCOUNT, &blockCount);
-            ioctl(_fp, DKIOCGETBLOCKSIZE, &blockSize);
-            _fsize = blockCount * blockSize;
-        }
-#elif defined(__FreeBSD__)
-        if (_fsize == 0) {
-            uint64_t mediaSize;
-            ioctl(_fp, DIOCGMEDIASIZE, &mediaSize);
+#if defined(__linux__)
+        uint64_t mediaSize = 0;
+        if (ioctl(_fp, BLKGETSIZE64, &mediaSize) == 0 && mediaSize > 0) {
             _fsize = mediaSize;
         }
 #endif
 
+        if (_fsize == 0) {
+            off_t end = lseek64(_fp, 0, SEEK_END);
+            if (end > 0) _fsize = (uint64_t)end;
+            lseek64(_fp, 0, SEEK_SET);
+        }
+
         printf("Opened '%s' as Block Device\n", sFileName);
         printf(" - %s\n", _read_only ? "read-only" : "read/write");
-        printf(" - size = %ldMB / %ldMiB\n", _fsize / (1000*1000), _fsize / (1024*1024));
+        printf(" - size = %" PRIu64 "MB / %" PRIu64 "MiB\n", _fsize / (1000ULL*1000ULL), _fsize / (1024ULL*1024ULL));
     }
 
     ~CBlockDevice() {
         close(_fp);
     }
 
-    void seek(uint32_t sector) {
-        loff_t offset = (loff_t)sector * 512;
-        //printf("seek %d * 512 = %ld\n", sector, offset);
-        lseek(_fp, offset, SEEK_SET);
+        void seek(uint32_t sector) {
+        uint64_t offset = (uint64_t)sector * 512ULL;
+        lseek64(_fp, offset, SEEK_SET);
     }
+
 
     void read(void *data, size_t size) {
         ssize_t rv = ::read(_fp, data, size);
@@ -118,7 +118,7 @@ public:
 private:
     int _fp;
     bool _read_only;
-    loff_t _fsize;
+    uint64_t _fsize;
 };
 
 /*
