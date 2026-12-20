@@ -2,7 +2,7 @@
 name: Build and Release OpenWrt UDPBD IPK
 
 on:
-workflow_dispatch:
+  workflow_dispatch:
   push:
     tags:
       - "v*.*.*"
