@@ -329,37 +329,7 @@ private:
     }
 
 
-    void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
-        uint32_t req_sector_nr = le32_to_cpu(request->sector_nr);
-        uint16_t req_sector_count = le16_to_cpu(request->sector_count);
-
-        printf("\rUDPBD_CMD_WRITE(cmdId=%d, startSector=%u, sectorCount=%u)\n", request->hdr.cmdid, req_sector_nr, req_sector_count);
-
-        _bd.seek(req_sector_nr);
-        _write_size_left = req_sector_count * 512;
-
-        _total_write += _write_size_left;
-        print_stats();
-    }
-
-    void handle_cmd_write_rdma(struct sockaddr_in &si_other, struct SUDPBDv2_RDMA *request) {
-        size_t size = request->bt.block_count * (1 << (request->bt.block_shift + 2));
-
-        _bd.write(request->data, size);
-        _write_size_left -= size;
-        if(_write_size_left == 0) {
-            struct SUDPBDv2_WriteDone reply;
-
-            reply.hdr.cmd      = UDPBD_CMD_WRITE_DONE;
-            reply.hdr.cmdid    = request->hdr.cmdid;
-            reply.hdr.cmdpkt   = request->hdr.cmdid + 1;
-            reply.result       = 0;
-
-            if (SENDTO(s, &reply, sizeof(reply), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
-                throw runtime_error("sendto");
-            }
-        }
-    }
+    
 
 
     class CBlockDevice &_bd;
