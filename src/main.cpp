@@ -264,7 +264,7 @@ private:
 
         set_block_shift_sectors(req_sector_count);
 
-        reply.hdr.cmd16 = make_udpbd_hdr(UDPBD_CMD_READ_RDMA, cmdid, 1);
+        reply.hdr.cmd16 = make_udpbd_hdr(UDPBD_CMD_READ_RDMA, cmdid, 0);
 
         uint32_t blocks_left = req_sector_count * _blocks_per_sector;
 
@@ -273,7 +273,7 @@ private:
 
         _bd.seek(req_sector_nr);
 
-        uint8_t pkt = 1;
+        uint8_t pkt = 0;
         struct timespec ts = {0, 300000}; // 300 microssegundos de pausa entre pacotes
         while (blocks_left > 0) {
             uint32_t bcount = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
