@@ -282,7 +282,8 @@ private:
         struct timespec ts = {0, 300000}; // 300 microssegundos de pausa entre pacotes
         while (blocks_left > 0) {
             uint32_t bcount = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
-            reply.bt.bt = make_block_type(_block_shift, bcount);
+            set_block_type(reply.bt, _block_shift, bcount);
+
             blocks_left -= bcount;
 
             _bd.read(reply.data, bcount * _block_size);
