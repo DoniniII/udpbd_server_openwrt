@@ -96,7 +96,7 @@ public:
     void seek(uint32_t sector) {
         loff_t offset = (loff_t)sector * 512;
         //printf("seek %d * 512 = %ld\n", sector, offset);
-        lseek64(_fp, offset, SEEK_SET);
+        lseek(_fp, offset, SEEK_SET);
     }
 
     void read(void *data, size_t size) {
