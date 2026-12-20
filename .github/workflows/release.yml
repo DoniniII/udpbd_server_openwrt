@@ -21,13 +21,7 @@ jobs:
               subarch: "generic",
               pkg_arch: "mips_24kc",
             }
-          - {
-              version: "19.07.9",
-              arch: "ramips",
-              subarch: "mt76x8",
-              pkg_arch: "mipsel_24kc",
-            }
-
+          
 
     steps:
       - name: Checkout repository
