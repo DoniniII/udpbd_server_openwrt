@@ -66,20 +66,25 @@ struct SUDPBDv2_WriteDone {
 } __attribute__((__packed__));
 
 union block_type {
-    uint32_t bt;
+    uint8_t b[4];
 };
 
-static inline uint8_t udpbd_get_block_shift(uint32_t bt) {
-    return le32_to_cpu(bt) & 0x0F;
-}
-
-static inline uint16_t udpbd_get_block_count(uint32_t bt) {
-    return (le32_to_cpu(bt) >> 4) & 0x1FF;
-}
-
-static inline uint32_t make_block_type(uint32_t shift, uint32_t count) {
+static inline void set_block_type(union block_type &bt, uint32_t shift, uint32_t count) {
     uint32_t val = (shift & 0x0F) | ((count & 0x1FF) << 4);
-    return cpu_to_le32(val);
+    bt.b[0] = (val >>  0) & 0xFF;
+    bt.b[1] = (val >>  8) & 0xFF;
+    bt.b[2] = (val >> 16) & 0xFF;
+    bt.b[3] = (val >> 24) & 0xFF;
+}
+
+static inline uint8_t udpbd_get_block_shift(const union block_type &bt) {
+    uint32_t val = bt.b[0] | (bt.b[1] << 8) | (bt.b[2] << 16) | (bt.b[3] << 24);
+    return val & 0x0F;
+}
+
+static inline uint16_t udpbd_get_block_count(const union block_type &bt) {
+    uint32_t val = bt.b[0] | (bt.b[1] << 8) | (bt.b[2] << 16) | (bt.b[3] << 24);
+    return (val >> 4) & 0x1FF;
 }
 
 #define UDP_MAX_PAYLOAD  1472
