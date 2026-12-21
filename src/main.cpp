@@ -1,4 +1,4 @@
-#define _FILE_OFFSET_BITS 64
+
 #include <endian.h>
 
 #include <iostream>
@@ -57,8 +57,6 @@ class CBlockDevice
 {
 public:
     CBlockDevice(const char *sFileName) : _read_only(false) {
-        // Open the selected file.
-        // This file will be used as the Block Device
         _fp = open(sFileName, _read_only ? O_RDONLY : O_RDWR);
         if (_fp < 0) {
             _read_only = true;
@@ -69,27 +67,12 @@ public:
         }
 
         // Get the size of the file
-        _fsize = lseek64(_fp, 0, SEEK_END);
-        lseek64(_fp, 0, SEEK_SET);
-#if defined(__APPLE__)
-        if (_fsize == 0) {
-            uint64_t blockCount;
-            uint32_t blockSize;
-            ioctl(_fp, DKIOCGETBLOCKCOUNT, &blockCount);
-            ioctl(_fp, DKIOCGETBLOCKSIZE, &blockSize);
-            _fsize = blockCount * blockSize;
-        }
-#elif defined(__FreeBSD__)
-        if (_fsize == 0) {
-            uint64_t mediaSize;
-            ioctl(_fp, DIOCGMEDIASIZE, &mediaSize);
-            _fsize = mediaSize;
-        }
-#endif
+        _fsize = lseek(_fp, 0, SEEK_END);
+        lseek(_fp, 0, SEEK_SET);
 
         printf("Opened '%s' as Block Device\n", sFileName);
         printf(" - %s\n", _read_only ? "read-only" : "read/write");
-        printf(" - size = %ldMB / %ldMiB\n", _fsize / (1000*1000), _fsize / (1024*1024));
+        printf(" - size = %lldMB / %lldMiB\n", (long long)(_fsize / (1000*1000)), (long long)(_fsize / (1024*1024)));
     }
 
     ~CBlockDevice() {
@@ -97,32 +80,31 @@ public:
     }
 
     void seek(uint32_t sector) {
-        loff_t offset = (loff_t)sector * 512;
-        //printf("seek %d * 512 = %ld\n", sector, offset);
-        lseek64(_fp, offset, SEEK_SET);
+        off_t offset = (off_t)sector * 512;
+        lseek(_fp, offset, SEEK_SET);
     }
 
     void read(void *data, size_t size) {
         ssize_t rv = ::read(_fp, data, size);
-        if (rv != size)
-            printf("read error %ld != %ld\n", rv, size);
+        if (rv != (ssize_t)size)
+            printf("read error %d != %d\n", (int)rv, (int)size);
     }
 
     void write(const void *data, size_t size) {
         ssize_t rv = ::write(_fp, data, size);
-        //printf("write %ld\n", size);
-        if (rv != size)
-            printf("write error %ld != %ld\n", rv, size);
+        if (rv != (ssize_t)size)
+            printf("write error %d != %d\n", (int)rv, (int)size);
     }
 
     uint32_t get_sector_size()  {return 512;}
-    uint32_t get_sector_count() {return _fsize/512;}
+    uint32_t get_sector_count() {return (uint32_t)(_fsize / 512);}
 
 private:
     int _fp;
     bool _read_only;
-    loff_t _fsize;
+    off_t _fsize;
 };
+
 
 /*
  * class CUDPBDServer
