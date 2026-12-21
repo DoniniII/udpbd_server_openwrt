@@ -302,15 +302,20 @@ private:
         }
    }
  
-    void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
-        printf("\rUDPBD_CMD_WRITE(cmdId=%d, startSector=%d, sectorCount=%d)\n", request->hdr.cmdid, request->sector_nr, request->sector_count);
+        void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
+        uint8_t  cmdid        = request->hdr.get_cmdid();
+        uint32_t sector_nr    = le32toh(request->sector_nr);
+        uint16_t sector_count = le16toh(request->sector_count);
 
-        _bd.seek(request->sector_nr);
-        _write_size_left = request->sector_count * 512;
+        printf("\rUDPBD_CMD_WRITE(cmdId=%d, startSector=%u, sectorCount=%u)\n", cmdid, sector_nr, sector_count);
+
+        _bd.seek(sector_nr);
+        _write_size_left = sector_count * 512;
 
         _total_write += _write_size_left;
         print_stats();
     }
+
 
         void handle_cmd_write_rdma(struct sockaddr_in &si_other, struct SUDPBDv2_RDMA *request) {
                 size_t size = request->bt.get_count() * (1 << (request->bt.get_shift() + 2));
