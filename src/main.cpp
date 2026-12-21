@@ -252,8 +252,8 @@ private:
     }
 
 
-    void handle_cmd_read(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
-                struct SUDPBDv2_RDMA reply;
+        void handle_cmd_read(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
+        struct SUDPBDv2_RDMA reply;
         uint8_t  cmdid        = request->hdr.get_cmdid();
         uint32_t sector_nr    = le32toh(request->sector_nr);
         uint16_t sector_count = le16toh(request->sector_count);
@@ -261,9 +261,15 @@ private:
         printf("\rUDPBD_CMD_READ(cmdId=%d, startSector=%u, sectorCount=%u)\n", cmdid, sector_nr, sector_count);
 
         set_block_shift_sectors(sector_count);
+        if (_blocks_per_sector == 0) {
+            _block_shift       = 5;
+            _block_size        = 128;
+            _blocks_per_packet = RDMA_MAX_PAYLOAD / 128;
+            _blocks_per_sector = 512 / 128;
+        }
 
-        uint32_t blocks_left = sector_count * _blocks_per_sector;
-        _total_read += blocks_left * _block_size;
+        uint32_t blocks_left = (uint32_t)sector_count * _blocks_per_sector;
+        _total_read += (uint64_t)blocks_left * _block_size;
         print_stats();
 
         _bd.seek(sector_nr);
@@ -282,7 +288,8 @@ private:
                 throw runtime_error("sendto");
             }
         }
-   }
+    }
+
  
         void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
         uint8_t  cmdid        = request->hdr.get_cmdid();
