@@ -1,99 +1,114 @@
 #ifndef UDPBD_H
 #define UDPBD_H
 
+
 #include <stdint.h>
+#include <endian.h>
 
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-#define le16_to_cpu(x) __builtin_bswap16(x)
-#define cpu_to_le16(x) __builtin_bswap16(x)
-#define le32_to_cpu(x) __builtin_bswap32(x)
-#define cpu_to_le32(x) __builtin_bswap32(x)
-#else
-#define le16_to_cpu(x) (x)
-#define cpu_to_le16(x) (x)
-#define le32_to_cpu(x) (x)
-#define cpu_to_le32(x) (x)
-#endif
 
-#define UDPBD_PORT            0xBDBD
+#define UDPBD_PORT            0xBDBD //The port on which to listen for incoming data
 
-#define UDPBD_CMD_INFO        0x00
-#define UDPBD_CMD_INFO_REPLY  0x01
-#define UDPBD_CMD_READ        0x02
-#define UDPBD_CMD_READ_RDMA   0x03
-#define UDPBD_CMD_WRITE       0x04
-#define UDPBD_CMD_WRITE_RDMA  0x05
-#define UDPBD_CMD_WRITE_DONE  0x06
+#define UDPBD_CMD_INFO        0x00 // client -> server
+#define UDPBD_CMD_INFO_REPLY  0x01 // server -> client
+#define UDPBD_CMD_READ        0x02 // client -> server
+#define UDPBD_CMD_READ_RDMA   0x03 // server -> client
+#define UDPBD_CMD_WRITE       0x04 // client -> server
+#define UDPBD_CMD_WRITE_RDMA  0x05 // client -> server
+#define UDPBD_CMD_WRITE_DONE  0x06 // server -> client
 
-#define UDPBD_MAX_SECTOR_READ  512
+
+#define UDPBD_MAX_SECTOR_READ  512 // 512 sectors of 512 bytes = 256KiB
+
+
+/*
+ * UDPBD v2
+ */
 
 struct SUDPBDv2_Header {
     uint16_t cmd16;
+
+    uint8_t get_cmd() const { return le16toh(cmd16) & 0x1F; }
+    uint8_t get_cmdid() const { return (le16toh(cmd16) >> 5) & 0x07; }
+    void set(uint8_t cmd, uint8_t cmdid, uint8_t cmdpkt) {
+        uint16_t v = ((uint16_t)cmdpkt << 8) | (((uint16_t)cmdid & 0x07) << 5) | (cmd & 0x1F);
+        cmd16 = htole16(v);
+    }
 } __attribute__((__packed__));
 
-static inline uint8_t udpbd_get_cmd(uint16_t cmd16) {
-    return le16_to_cpu(cmd16) & 0x1F;
-}
 
-static inline uint8_t udpbd_get_cmdid(uint16_t cmd16) {
-    return (le16_to_cpu(cmd16) >> 5) & 0x07;
-}
-
-static inline uint16_t make_udpbd_hdr(uint8_t cmd, uint8_t cmdid, uint8_t cmdpkt) {
-    uint16_t val = (cmd & 0x1F) | ((cmdid & 0x07) << 5) | ((uint16_t)cmdpkt << 8);
-    return cpu_to_le16(val);
-}
-
+/*
+ * Info request. Can be a broadcast message to detect server on the network.
+ *
+ * Sequence of packets:
+ * - client: InfoRequest
+ * - server: InfoReply
+ */
 struct SUDPBDv2_InfoRequest {
-    struct SUDPBDv2_Header hdr;
+	struct SUDPBDv2_Header hdr;
 } __attribute__((__packed__));
 
 struct SUDPBDv2_InfoReply {
-    struct SUDPBDv2_Header hdr;
-    uint32_t sector_size;
-    uint32_t sector_count;
+	struct SUDPBDv2_Header hdr;
+	uint32_t sector_size;
+	uint32_t sector_count;
 } __attribute__((__packed__));
 
+/*
+ * Read request, sequence of packets:
+ * - client: ReadRequest
+ * - server: RDMA (1 or more packets)
+ *
+ * Write request, sequence of packets:
+ * - client: WriteRequest
+ * - client: RDMA (1 or more packets)
+ * - server: WriteDone
+ */
 struct SUDPBDv2_RWRequest {
-    struct SUDPBDv2_Header hdr;
-    uint32_t sector_nr;
-    uint16_t sector_count;
+	struct SUDPBDv2_Header hdr;
+	uint32_t sector_nr;
+	uint16_t sector_count;
 } __attribute__((__packed__));
 
 struct SUDPBDv2_WriteDone {
-    struct SUDPBDv2_Header hdr;
-    int32_t result;
+	struct SUDPBDv2_Header hdr;
+	int32_t result;
 } __attribute__((__packed__));
 
+/*
+ * Remote DMA (RDMA) packet
+ * Used for transfering large blocks of data.
+ * The heart of the protocol. Data must be a "(multiple of 4) + 2" for RDMA on the PS2 !
+ */
 union block_type {
-    uint8_t b[4];
-};
+    uint32_t bt;
 
-static inline void set_block_type(union block_type &bt, uint32_t shift, uint32_t count) {
-    uint32_t val = (shift & 0x0F) | ((count & 0x1FF) << 4);
-    bt.b[0] = (val >>  0) & 0xFF;
-    bt.b[1] = (val >>  8) & 0xFF;
-    bt.b[2] = (val >> 16) & 0xFF;
-    bt.b[3] = (val >> 24) & 0xFF;
-}
+    uint8_t get_shift() const { return le32toh(bt) & 0x0F; }
+    uint16_t get_count() const { return (le32toh(bt) >> 4) & 0x1FF; }
+    void set(uint8_t shift, uint16_t count) {
+        uint32_t v = (((uint32_t)count & 0x1FF) << 4) | (shift & 0x0F);
+        bt = htole32(v);
+    }
+} __attribute__((__packed__));
 
-static inline uint8_t udpbd_get_block_shift(const union block_type &bt) {
-    uint32_t val = bt.b[0] | (bt.b[1] << 8) | (bt.b[2] << 16) | (bt.b[3] << 24);
-    return val & 0x0F;
-}
-
-static inline uint16_t udpbd_get_block_count(const union block_type &bt) {
-    uint32_t val = bt.b[0] | (bt.b[1] << 8) | (bt.b[2] << 16) | (bt.b[3] << 24);
-    return (val >> 4) & 0x1FF;
-}
-
+/*
+ * Maximum payload for an RDMA packet depends on the used block size:
+ * -   4 * 366 = 1464 bytes
+ * -   8 * 183 = 1464 bytes
+ * -  16 *  91 = 1456 bytes
+ * -  32 *  45 = 1440 bytes
+ * -  64 *  22 = 1408 bytes
+ * - 128 *  11 = 1408 bytes <- default
+ * - 256 *   5 = 1280 bytes
+ * - 512 *   2 = 1024 bytes
+ */
 #define UDP_MAX_PAYLOAD  1472
-#define RDMA_MAX_PAYLOAD (UDP_MAX_PAYLOAD - sizeof(struct SUDPBDv2_Header) - sizeof(union block_type))
+#define RDMA_MAX_PAYLOAD (UDP_MAX_PAYLOAD - sizeof(struct SUDPBDv2_Header) - sizeof(union block_type)) // 1466
 
 struct SUDPBDv2_RDMA {
-    struct SUDPBDv2_Header hdr;
+	struct SUDPBDv2_Header hdr;
     union block_type bt;
     uint8_t data[RDMA_MAX_PAYLOAD];
 } __attribute__((__packed__));
+
 
 #endif
