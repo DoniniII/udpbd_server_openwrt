@@ -3,6 +3,7 @@
 
 
 #include <stdint.h>
+#include <endian.h>
 
 
 #define UDPBD_PORT            0xBDBD //The port on which to listen for incoming data
@@ -23,18 +24,17 @@
  * UDPBD v2
  */
 
-struct SUDPBDv2_Header { // 2 bytes - Must be a "(multiple of 4) + 2" for RDMA on the PS2 !
-    union
-    {
-        uint16_t cmd16;
-        struct
-        {
-            uint16_t cmd    : 5; // 0.. 31 - command
-            uint16_t cmdid  : 3; // 0..  8 - increment with every new command sequence
-            uint16_t cmdpkt : 8; // 0..255 - 0=request, 1 or more are response packets
-        };
-    };	
+struct SUDPBDv2_Header {
+    uint16_t cmd16;
+
+    uint8_t get_cmd() const { return le16toh(cmd16) & 0x1F; }
+    uint8_t get_cmdid() const { return (le16toh(cmd16) >> 5) & 0x07; }
+    void set(uint8_t cmd, uint8_t cmdid, uint8_t cmdpkt) {
+        uint16_t v = ((uint16_t)cmdpkt << 8) | (((uint16_t)cmdid & 0x07) << 5) | (cmd & 0x1F);
+        cmd16 = htole16(v);
+    }
 } __attribute__((__packed__));
+
 
 /*
  * Info request. Can be a broadcast message to detect server on the network.
@@ -79,16 +79,17 @@ struct SUDPBDv2_WriteDone {
  * Used for transfering large blocks of data.
  * The heart of the protocol. Data must be a "(multiple of 4) + 2" for RDMA on the PS2 !
  */
-union block_type
-{
+union block_type {
     uint32_t bt;
-    struct
-    {
-        uint32_t block_shift :  4; // 0..7: blocks_size = 1 << (block_shift+2); min=0=4bytes, max=7=512bytes
-        uint32_t block_count :  9; // 1..366 blocks
-        uint32_t spare       : 19;
-    };
-};	
+
+    uint8_t get_shift() const { return le32toh(bt) & 0x0F; }
+    uint16_t get_count() const { return (le32toh(bt) >> 4) & 0x1FF; }
+    void set(uint8_t shift, uint16_t count) {
+        uint32_t v = (((uint32_t)count & 0x1FF) << 4) | (shift & 0x0F);
+        bt = htole32(v);
+    }
+} __attribute__((__packed__));
+
 /*
  * Maximum payload for an RDMA packet depends on the used block size:
  * -   4 * 366 = 1464 bytes
