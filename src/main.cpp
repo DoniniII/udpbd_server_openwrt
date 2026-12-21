@@ -1,3 +1,6 @@
+#define _FILE_OFFSET_BITS 64
+#include <endian.h>
+
 #include <iostream>
 #include <exception>
 #include <stdexcept>
@@ -184,7 +187,7 @@ public:
             struct SUDPBDv2_Header *hdr = (struct SUDPBDv2_Header *)buf;
 
             // Process command
-            switch (hdr->cmd) {
+            switch (hdr->get_cmd()) {
                 case UDPBD_CMD_INFO:
                     handle_cmd_info(si_other, (struct SUDPBDv2_InfoRequest *)buf);
                     break;
@@ -198,7 +201,7 @@ public:
                     handle_cmd_write_rdma(si_other, (struct SUDPBDv2_RDMA *)buf);
                     break;
                 default:
-                    printf("Invalid cmd: 0x%x\n", hdr->cmd);
+                    printf("Invalid cmd: 0x%x\n", hdr->get_cmd());
             };
         }
     }
@@ -242,7 +245,7 @@ private:
         set_block_shift(shift);
     }
 
-    void handle_cmd_info(struct sockaddr_in &si_other, struct SUDPBDv2_InfoRequest *request) {
+        void handle_cmd_info(struct sockaddr_in &si_other, struct SUDPBDv2_InfoRequest *request) {
         struct SUDPBDv2_InfoReply reply;
 
     #if defined(_WIN32)
@@ -255,13 +258,10 @@ private:
         printf("\rUDPBD_CMD_INFO from %s\n", str);
         print_stats();
 
-        // Reply header
-        reply.hdr.cmd      = UDPBD_CMD_INFO_REPLY;
-        reply.hdr.cmdid    = request->hdr.cmdid;
-        reply.hdr.cmdpkt   = 1;
-        // Reply info
-        reply.sector_size  = _bd.get_sector_size();
-        reply.sector_count = _bd.get_sector_count();
+        // Reply header e info (convertidos para Little-Endian)
+        reply.hdr.set(UDPBD_CMD_INFO_REPLY, request->hdr.get_cmdid(), 1);
+        reply.sector_size  = htole32(_bd.get_sector_size());
+        reply.sector_count = htole32(_bd.get_sector_count());
 
         // Send packet to ps2
         if (SENDTO(s, &reply, sizeof(reply), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
@@ -269,42 +269,38 @@ private:
         }
     }
 
+
     void handle_cmd_read(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
-        struct SUDPBDv2_RDMA reply;
+                struct SUDPBDv2_RDMA reply;
+        uint8_t  cmdid        = request->hdr.get_cmdid();
+        uint32_t sector_nr    = le32toh(request->sector_nr);
+        uint16_t sector_count = le16toh(request->sector_count);
 
-        printf("\rUDPBD_CMD_READ(cmdId=%d, startSector=%d, sectorCount=%d)\n", request->hdr.cmdid, request->sector_nr, request->sector_count);
+        printf("\rUDPBD_CMD_READ(cmdId=%d, startSector=%u, sectorCount=%u)\n", cmdid, sector_nr, sector_count);
 
-        // Optimize RDMA block size for number of sectors
-        set_block_shift_sectors(request->sector_count);
+        set_block_shift_sectors(sector_count);
 
-        // Reply header
-        reply.hdr.cmd        = UDPBD_CMD_READ_RDMA;
-        reply.hdr.cmdid      = request->hdr.cmdid;
-        reply.hdr.cmdpkt     = 1;
-        reply.bt.block_shift = _block_shift;
-
-        uint32_t blocks_left = request->sector_count * _blocks_per_sector;
-
+        uint32_t blocks_left = sector_count * _blocks_per_sector;
         _total_read += blocks_left * _block_size;
         print_stats();
 
-        _bd.seek(request->sector_nr);
+        _bd.seek(sector_nr);
 
-        // Packet loop
+        uint8_t pkt = 1;
         while (blocks_left > 0) {
-            reply.bt.block_count = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
-            blocks_left -= reply.bt.block_count;
+            uint16_t bc = (blocks_left > _blocks_per_packet) ? _blocks_per_packet : blocks_left;
+            blocks_left -= bc;
 
-            // read data from file
-            _bd.read(reply.data, reply.bt.block_count * _block_size);
+            reply.hdr.set(UDPBD_CMD_READ_RDMA, cmdid, pkt++);
+            reply.bt.set(_block_shift, bc);
 
-            // Send packet to ps2
-            if (SENDTO(s, &reply, sizeof(struct SUDPBDv2_Header) + 4 + (reply.bt.block_count * _block_size), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
+            _bd.read(reply.data, bc * _block_size);
+
+            if (SENDTO(s, &reply, sizeof(struct SUDPBDv2_Header) + 4 + (bc * _block_size), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
                 throw runtime_error("sendto");
             }
-            reply.hdr.cmdpkt++;
         }
-    }
+
 
     void handle_cmd_write(struct sockaddr_in &si_other, struct SUDPBDv2_RWRequest *request) {
         printf("\rUDPBD_CMD_WRITE(cmdId=%d, startSector=%d, sectorCount=%d)\n", request->hdr.cmdid, request->sector_nr, request->sector_count);
@@ -316,27 +312,25 @@ private:
         print_stats();
     }
 
-    void handle_cmd_write_rdma(struct sockaddr_in &si_other, struct SUDPBDv2_RDMA *request) {
-        size_t size = request->bt.block_count * (1 << (request->bt.block_shift + 2));
-        //printf("UDPBD_CMD_WRITE_RDMA(cmdId=%d, BS=%d, BC=%d, size=%ld)\n", request->hdr.cmdid, request->bt.block_shift, request->bt.block_count, size);
+        void handle_cmd_write_rdma(struct sockaddr_in &si_other, struct SUDPBDv2_RDMA *request) {
+                size_t size = request->bt.get_count() * (1 << (request->bt.get_shift() + 2));
 
         _bd.write(request->data, size);
         _write_size_left -= size;
-        if(_write_size_left == 0) {
+        if (_write_size_left == 0) {
             struct SUDPBDv2_WriteDone reply;
+            uint8_t cmdid = request->hdr.get_cmdid();
 
-            // Reply header
-            reply.hdr.cmd      = UDPBD_CMD_WRITE_DONE;
-            reply.hdr.cmdid    = request->hdr.cmdid;
-            reply.hdr.cmdpkt   = request->hdr.cmdid + 1;
-            reply.result       = 0;
+            reply.hdr.set(UDPBD_CMD_WRITE_DONE, cmdid, cmdid + 1);
+            reply.result = 0;
 
-            // Send packet to ps2
             if (SENDTO(s, &reply, sizeof(reply), 0, (struct sockaddr*) &si_other, sizeof(si_other)) == -1) {
                 throw runtime_error("sendto");
             }
         }
+
     }
+
 
     class CBlockDevice &_bd;
     uint32_t _block_shift;
