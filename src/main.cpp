@@ -189,10 +189,11 @@ public:
     }
 
 private:
-    void print_stats() {
-        printf("Total read: %ld KiB, total write: %ld KiB", _total_read/1024, _total_write/1024);
+        void print_stats() {
+        printf("Total read: %llu KiB, total write: %llu KiB", (unsigned long long)(_total_read/1024), (unsigned long long)(_total_write/1024));
         fflush(stdout);
     }
+
 
     void set_block_shift(uint32_t shift) {
         if (shift != _block_shift) {
